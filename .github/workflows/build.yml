@@ -10,6 +10,34 @@ permissions:
   contents: write
 
 jobs:
+  # DSP / Oracle tests and the plugin checks + GUI snapshot, in their own job (Intel only, so it builds fast)
+  checks:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+      - name: DSP and Oracle tests
+        run: |
+          cmake --build build --config Release --parallel --target kraken_dsp_test
+          "$(find build -type f -name kraken_dsp_test -perm -u+x | head -1)"
+      - name: Plugin checks + GUI snapshot
+        run: |
+          cmake --build build --config Release --parallel --target KrakenSnapshot
+          "$(find build -type f -name KrakenSnapshot -perm -u+x | head -1)" "$PWD/gui.png"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Kraken-screenshots
+          path: gui*.png
+      - name: Publish the screenshot (main only)
+        if: github.ref == 'refs/heads/main'
+        run: |
+          mkdir -p /tmp/shot && cp gui*.png /tmp/shot/ && cd /tmp/shot && git init -q -b screenshots && git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "GUI snapshot for ${GITHUB_SHA}"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" screenshots
+
   build:
     strategy:
       fail-fast: false
@@ -31,30 +59,10 @@ jobs:
             cmake -B build -DCMAKE_BUILD_TYPE=Release
           fi
       - name: Build
-        run: cmake --build build --config Release --target Kraken_VST3
+        run: cmake --build build --config Release --parallel --target Kraken_VST3
       - name: Build AU (macOS)
         if: runner.os == 'macOS'
-        run: cmake --build build --config Release --target Kraken_AU
-      - name: DSP and Oracle tests (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          cmake --build build --config Release --target kraken_dsp_test
-          "$(find build -type f -name kraken_dsp_test -perm -u+x | head -1)"
-      - name: Plugin checks + GUI snapshot (macOS)
-        if: runner.os == 'macOS'
-        timeout-minutes: 15
-        run: |
-          cmake --build build --config Release --target KrakenSnapshot
-          "$(find build -type f -name KrakenSnapshot -perm -u+x | head -1)" "$PWD/gui.png"
-          [ "$GITHUB_REF" = refs/heads/main ] || exit 0
-          mkdir -p /tmp/shot && cp gui*.png /tmp/shot/ && cd /tmp/shot && git init -q -b screenshots && git add -A
-          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "GUI snapshot for ${GITHUB_SHA}"
-          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" screenshots
-      - uses: actions/upload-artifact@v4
-        if: runner.os == 'macOS'
-        with:
-          name: Kraken-screenshots
-          path: gui*.png
+        run: cmake --build build --config Release --parallel --target Kraken_AU
       - name: Check universal + ad-hoc sign (macOS)
         if: runner.os == 'macOS'
         shell: bash
