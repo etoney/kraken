@@ -563,7 +563,7 @@ OraclePanel::OraclePanel (KrakenProcessor& p) : proc (p)
     };
     learnButton.getProperties().set ("red", true);
     addAndMakeVisible (listenButton); addAndMakeVisible (learnButton);
-    reading = kraken::readOracle (proc.engine.oracle);
+    { const auto chain = proc.readParams(); reading = kraken::readOracle (proc.engine.oracle, &chain); }
 }
 
 void OraclePanel::resized()
@@ -586,7 +586,7 @@ void OraclePanel::resized()
 
 void OraclePanel::refresh()
 {
-    reading = kraken::readOracle (proc.engine.oracle);
+    { const auto chain = proc.readParams(); reading = kraken::readOracle (proc.engine.oracle, &chain); }
     if (proc.pollLearn()) { justLearned = true; learnFlash = 1.0f; }
     learnFlash *= 0.9f;
     learnButton.setButtonText (proc.isLearning() ? "LISTENING " + juce::String (juce::roundToInt (proc.learnProgress() * 100)) + "%" : "LEARN");
@@ -643,7 +643,7 @@ void OraclePanel::paint (juce::Graphics& g)
         g.drawText ("SATURATION", lbl, juce::Justification::centredLeft);
         auto bar = gr.reduced (0, 6);
         g.setColour (juce::Colour (0xff0c0a08)); g.fillRect (bar);
-        const float okW = bar.getWidth() * 0.70f, cauW = bar.getWidth() * 0.06f;
+        const float okW = bar.getWidth() * 0.92f, cauW = bar.getWidth() * 0.025f;   // the GAIN lamp thresholds (Oracle.h)
         g.setColour (juce::Colour (0xff8fa06a).withAlpha (0.18f)); g.fillRect (bar.withWidth (okW));
         g.setColour (pal::hazard.withAlpha (0.25f)); g.fillRect (bar.withX (bar.getX() + okW).withWidth (cauW));
         g.setColour (pal::signal.withAlpha (0.3f)); g.fillRect (bar.withTrimmedLeft (okW + cauW));
@@ -674,7 +674,8 @@ void OraclePanel::paint (juce::Graphics& g)
                 g.setColour (col); g.setFont (tex::plainBold (11.5f));
                 g.drawFittedText (juce::String (ck.name) + ": " + ck.heard, t.removeFromTop (16).toNearestInt(), juce::Justification::centredLeft, 1, 0.8f);
                 g.setColour (pal::paint.withAlpha (0.85f)); g.setFont (tex::plainBold (10.5f));
-                g.drawFittedText ("Try: " + juce::String (ck.fix), t.removeFromTop (28).toNearestInt(), juce::Justification::topLeft, 2, 0.85f);
+                const auto advice = ck.handled.empty() ? "Try: " + juce::String (ck.fix) : juce::String (ck.handled) + " For a cleaner start, " + juce::String (ck.atAmp.empty() ? ck.fix : ck.atAmp);
+                g.drawFittedText (advice, t.removeFromTop (28).toNearestInt(), juce::Justification::topLeft, 2, 0.85f);
                 t.removeFromTop (3);
                 ++shown;
             }
@@ -686,6 +687,7 @@ void OraclePanel::paint (juce::Graphics& g)
             else
             {
                 msg = "The amp sounds ready for the mix. Nothing to fix there.";
+                for (auto& ck : reading.checks) if (ck.lamp == kraken::Lamp::Ok && ! ck.handled.empty()) msg += "\n" + juce::String (ck.name) + ": " + juce::String (ck.handled);
                 for (auto& ck : reading.checks) if (ck.lamp == kraken::Lamp::Unknown && ! ck.heard.empty()) { msg += "\n" + juce::String (ck.heard); break; }
             }
             g.drawFittedText (msg, t.toNearestInt(), juce::Justification::topLeft, 6);

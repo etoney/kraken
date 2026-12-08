@@ -55,12 +55,12 @@ public:
     bool loadUserPreset (const juce::File& file);
     juce::String getCurrentPresetName() const { return currentPresetName; }
     std::atomic<int> presetVersion { 0 };
+    kraken::Params readParams() const;   // the chain as the knobs are set now
 
 private:
     void applyPresetValues (const std::map<juce::String, float>& values);
     static void setParamFromPreset (juce::RangedAudioParameter&, float plainValue);
     void setParam (const char* id, float plainValue);
-    kraken::Params readParams() const;
 
     std::vector<std::pair<juce::String, std::atomic<float>*>> ptrs;
     std::atomic<float>* p (const char* id) const { return apvts.getRawParameterValue (id); }

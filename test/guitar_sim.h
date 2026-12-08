@@ -11,11 +11,11 @@ namespace sim
 {
 struct Amp
 {
-    float gain = 20;          // drive into the clipper (1 = clean)
+    float gain = 12;          // drive into the clipper (1 = clean)
     float bassDb = 0;         // extra low end (shelf at 120 Hz)
     float mudDb = 0;          // extra 250 Hz
     float presenceDb = 0;     // extra 3-4 kHz
-    float cabCut = 4500;      // cab low-pass corner (higher = fizzier)
+    float cabCut = 4000;      // cab low-pass corner (higher = fizzier)
     float reverb = 0;         // wet level of a ~1.6 s reverb
     float echo = 0;           // wet level of a 380 ms echo
     bool stereoFx = false;    // reverb / echo decorrelated L/R
@@ -78,10 +78,12 @@ inline std::vector<float> render (const Amp& a, float sr, float seconds, std::ve
     }
 
     // amp: pre-emphasis, clipper, tone, cab
-    kraken::Biquad pre, bass, mud, pres, cabHp, cabLp1, cabLp2, cabPk, reso;
+    kraken::Biquad pre, bass, mud, pres, cabHp, cabLp1, cabLp2, cabPk, cabBody, cabTilt, reso;
     pre.highpass (sr, 70, 0.7);
     bass.lowShelf (sr, 120, a.bassDb); mud.peak (sr, 250, 1.0, a.mudDb); pres.peak (sr, 3500, 1.2, a.presenceDb);
     cabHp.highpass (sr, 65, 0.9); cabLp1.lowpass (sr, a.cabCut, 0.6); cabLp2.lowpass (sr, a.cabCut, 1.2); cabPk.peak (sr, 2400, 1.5, 2);
+    // a real cab + mic: a broad low-mid hump and a top that falls from 1 kHz (matches real amp-sim renders)
+    cabBody.peak (sr, 200, 0.5, 12); cabTilt.highShelf (sr, 1500, -9);
     reso.peak (sr, 1700, 18, a.resonanceDb);
     std::vector<float> out ((size_t) n);
     for (int i = 0; i < n; ++i)
@@ -90,7 +92,7 @@ inline std::vector<float> render (const Amp& a, float sr, float seconds, std::ve
         if (a.gain > 1.5f) x = std::tanh (pre.process (x) * a.gain + 0.15f) - std::tanh (0.15f);
         else x = x * 0.5f;
         x = bass.process (mud.process (pres.process (x)));
-        x = cabPk.process (cabLp2.process (cabLp1.process (cabHp.process (x))));
+        x = cabTilt.process (cabBody.process (cabPk.process (cabLp2.process (cabLp1.process (cabHp.process (x))))));
         out[(size_t) i] = reso.process (x);
     }
     // normalise to the requested peak-ish level

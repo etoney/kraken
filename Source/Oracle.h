@@ -2,8 +2,8 @@
 // and LEARN turns them into Kraken settings. No JUCE, so the offline tests can check it.
 //
 // It only hears the sound, so it can't know which amp knob caused it: each finding says what it heard and the
-// usual fix to try in the amp sim. Thresholds were set on simulated amps (test/guitar_sim.h) and are meant
-// to be tuned on real amp-sim renders.
+// usual fix to try in the amp sim. Tone thresholds were set on simulated amps (test/guitar_sim.h, whose cab
+// matches real amp-sim renders) and checked on a real render (Dec 2026); GAIN still wants more real renders.
 #pragma once
 #include "KrakenEngine.h"
 #include <string>
@@ -19,6 +19,8 @@ struct Check
     Lamp lamp = Lamp::Unknown;
     std::string heard;     // what it heard (shown when not Ok)
     std::string fix;       // what to try in the amp sim
+    std::string atAmp;     // the amp-sim part of the fix alone (shown with `handled`)
+    std::string handled;   // set when Kraken's own chain is already taking care of it (the lamp then drops a level)
 };
 
 struct Reading
@@ -32,23 +34,51 @@ struct Reading
 inline double dbPow (float db) { return std::pow (10.0, db / 10.0); }
 inline float powDb (double p) { return (float) (10.0 * std::log10 (std::max (p, 1e-30))); }
 
-inline Reading readOracle (const OracleFeatures& o)
+// The tone metrics, each against its neighbouring octaves. Real amp-sim renders (cab + mic) carry far more
+// 100-500 Hz than 1 kHz and fall fast above 2 kHz, so every reference is a neighbour, never a flat line.
+inline void measureTone (const OracleFeatures& o, Reading& r)
 {
-    Reading r;
     float b[OracleFeatures::kBands];
     for (int i = 0; i < OracleFeatures::kBands; ++i) b[i] = o.bandDb[(size_t) i].load (std::memory_order_relaxed);
     auto avg = [&] (std::initializer_list<int> idx) { double s = 0; for (int i : idx) s += dbPow (b[i]); return powDb (s / (double) idx.size()); };
     auto sum = [&] (std::initializer_list<int> idx) { double s = 0; for (int i : idx) s += dbPow (b[i]); return powDb (s); };
-    const float mids = avg ({ 3, 4, 5 });
-    r.low   = sum ({ 0, 1 }) - mids;               // 63 + 125 Hz vs the mids
+    r.low   = sum ({ 0, 1 }) - avg ({ 2, 3 });      // 63 + 125 Hz vs the body (250-500 Hz)
     r.mud   = avg ({ 2, 3 }) - avg ({ 4, 5 });      // 250-500 vs 1-2 kHz
     r.harsh = avg ({ 5, 6 }) - avg ({ 3, 4 });      // 2-4 kHz vs 500 Hz-1 kHz
     r.fizz  = sum ({ 7, 8 }) - avg ({ 5, 6 });      // 8-16 kHz vs 2-4 kHz
+    // saturation: distortion fills the gaps between harmonics (flatness, tilt-free) and squashes the peaks (crest)
     const float crest = o.crestDb.load(), flat = o.flatness.load();
-    r.sat = std::clamp ((9.5f - crest) * 1.2f + (flat - 0.2f) * 25.0f, 0.0f, 10.0f);
+    r.sat = std::clamp ((flat - 0.05f) * 22.0f + (8.0f - crest), 0.0f, 10.0f);
     r.seconds = o.activeSeconds.load();
     r.enough = r.seconds >= 3.0f;
+}
+
+// What LEARN would set for what the Oracle heard. Levels and switches are left alone.
+inline Params learnFrom (const Reading& r, const OracleFeatures& o, Params p)
+{
+    p.lowCut    = std::clamp (90.0f + (r.low + 5.0f) * 7.0f, 70.0f, 150.0f);
+    p.highCut   = std::clamp (13000.0f - (r.fizz + 26.0f) * 330.0f, 7500.0f, 16000.0f);
+    p.mud       = std::clamp ((r.mud - 5.0f) * 0.6f + 1.5f, 0.0f, 8.0f);
+    p.harshAmount = std::clamp (0.3f + (r.harsh + 6.0f) * 0.08f, 0.15f, 0.8f);
+    p.harshFreq = std::clamp (o.harshPeakHz.load(), 2000.0f, 6000.0f);
+    p.tameDepth = std::clamp (0.35f + r.sat * 0.03f, 0.35f, 0.7f);
+    p.body = r.low < -12.0f ? 1.5f : 0.0f;
+    p.bite = r.harsh < -14.0f ? 2.5f : r.harsh < -10.0f ? 1.5f : (r.harsh > -3.0f ? -1.0f : 0.5f);
+    p.air  = r.fizz < -30.0f ? 1.5f : (r.fizz > -14.0f ? -1.0f : 0.0f);
+    p.glue = r.sat < 3.0f ? 0.4f : 0.3f;
+    p.lowCutOn = p.highCutOn = p.tameOn = p.harshOn = p.sculptOn = p.glueOn = true;
+    p.delta = false;
+    return p;
+}
+
+// `chain` (optional) is Kraken's current settings: when a stage is already set to take care of what the Oracle
+// heard, that lamp drops a level and says so, because there is nothing more to change in the amp sim for it.
+inline Reading readOracle (const OracleFeatures& o, const Params* chain = nullptr)
+{
+    Reading r;
+    measureTone (o, r);
     const float level = o.levelDb.load();
+    const Params want = learnFrom (r, o, {});
 
     auto check = [&] (const char* name) -> Check& { Check c; c.name = name; r.checks.push_back (c); return r.checks.back(); };
     auto grade = [&] (Check& c, float v, float caution, float warn, const char* heard, const char* fix)
@@ -57,9 +87,18 @@ inline Reading readOracle (const OracleFeatures& o)
         c.lamp = v >= warn ? Lamp::Warn : v >= caution ? Lamp::Caution : Lamp::Ok;
         if (c.lamp != Lamp::Ok) { c.heard = heard; c.fix = fix; }
     };
+    auto handle = [&] (Check& c, bool isHandled, std::string what)
+    {
+        if (c.lamp != Lamp::Warn && c.lamp != Lamp::Caution) return;
+        if (! isHandled) return;
+        c.handled = std::move (what);
+        c.lamp = c.lamp == Lamp::Warn ? Lamp::Caution : Lamp::Ok;
+    };
+    auto hz = [] (float f) { return f >= 1000.0f ? std::to_string ((int) std::lround (f / 100.0f) / 10) + "." + std::to_string ((int) std::lround (f / 100.0f) % 10) + " kHz"
+                                                 : std::to_string ((int) std::lround (f)) + " Hz"; };
 
     auto& gain = check ("GAIN");
-    grade (gain, r.sat, 7.0f, 7.6f, "Heavy saturation: it can turn to mush in a dense mix.",
+    grade (gain, r.sat, 9.2f, 9.45f, "Heavy saturation: it can turn to mush in a dense mix.",
            "Back the amp's Gain off a notch or two. A double-tracked part sounds heavier with less gain than you think.");
 
     auto& space = check ("SPACE");
@@ -78,24 +117,32 @@ inline Reading readOracle (const OracleFeatures& o)
         else if (r.enough && stops < 2) { space.heard = "Play a few stops (mute the strings) so the Oracle can hear the tails."; }
     }
 
+    // Low end and mud are what Kraken's EQ fixes best, so these only go red when it's a lot.
     auto& lows = check ("LOWS");
-    grade (lows, r.low, -5.5f, -3.5f, "Too much low end: it will fight the bass and kick.",
-           "Lower the amp's Bass (or Resonance / Depth), or pull the cab mic back from the speaker. LOW CUT takes the rest.");
+    grade (lows, r.low, -1.0f, 4.0f, "More low end than a mix needs: it will fight the bass and kick.",
+           "Kraken's LOW CUT takes care of this (LEARN sets it). For a tighter sound at the source, lower the amp's Resonance / Depth or pull the cab mic back.");
+    lows.atAmp = "lower the amp's Resonance / Depth or pull the cab mic back.";
+    if (chain) handle (lows, chain->lowCutOn && chain->lowCut >= want.lowCut - 10.0f, "Kraken's LOW CUT at " + hz (chain->lowCut) + " is taking care of it.");
     auto& mud = check ("MUD");
-    grade (mud, r.mud, -3.5f, -2.0f, "Muddy low mids around 250-500 Hz.",
-           "Lower the amp's Bass or low-mid EQ, or try a tighter cab / speaker. MUD takes the rest.");
+    grade (mud, r.mud, 9.0f, 15.0f, "Heavy low mids around 200-500 Hz: it can sound boxy and cloud the mix.",
+           "Kraken's MUD knob takes care of some of this (LEARN sets it). At the source: lower the amp's Mid or Bass, or try a tighter cab / speaker or another mic.");
+    mud.atAmp = "lower the amp's Mid or Bass, or try a tighter cab / speaker or another mic.";
+    if (chain) handle (mud, chain->sculptOn && chain->mud >= want.mud - 1.0f, "Kraken's MUD is cutting it.");
     auto& harsh = check ("HARSH");
-    grade (harsh, r.harsh, 5.0f, 6.5f, "Harsh upper mids (2-5 kHz): ear fatigue at volume.",
-           "Lower Presence or Treble, or move the cab mic off-axis toward the speaker's edge.");
-    if (r.enough && harsh.lamp == Lamp::Ok && r.harsh < -9.0f)
+    grade (harsh, r.harsh, -4.0f, -2.5f, "Harsh upper mids (2-5 kHz): ear fatigue at volume.",
+           "Lower Presence or Treble, or move the cab mic off-axis toward the speaker's edge. Kraken's HARSHNESS takes the rest.");
+    if (r.enough && harsh.lamp == Lamp::Ok && r.harsh < -16.0f)
     {
         harsh.lamp = Lamp::Caution;
-        harsh.heard = "Dull and dark: it will vanish behind the cymbals and vocals.";
-        harsh.fix = "Raise Presence or Treble, or move the cab mic toward the centre of the cone. BITE helps too.";
+        harsh.heard = "Dark: it may vanish behind the cymbals and vocals.";
+        harsh.fix = "Raise Presence or Treble, or move the cab mic toward the centre of the cone. Kraken's BITE helps too.";
+        if (chain) handle (harsh, chain->sculptOn && chain->bite >= want.bite - 0.5f, "Kraken's BITE is lifting it.");
     }
+    else if (chain) handle (harsh, chain->harshOn && chain->harshAmount >= want.harshAmount - 0.1f && harsh.lamp == Lamp::Caution, "Kraken's HARSHNESS is taming it.");
     auto& fizz = check ("FIZZ");
-    grade (fizz, r.fizz, -13.0f, -10.0f, "Fizzy top end (8 kHz and up).",
-           "Check the cab is on, then lower Gain or Presence, or try a darker cab or mic. HIGH CUT takes the rest.");
+    grade (fizz, r.fizz, -16.0f, -12.0f, "Fizzy top end (8 kHz and up).",
+           "Check the cab is on, then lower Gain or Presence, or try a darker cab or mic. Kraken's HIGH CUT takes the rest.");
+    if (chain) handle (fizz, chain->highCutOn && chain->highCut <= want.highCut + 1000.0f && fizz.lamp == Lamp::Caution, "Kraken's HIGH CUT at " + hz (chain->highCut) + " is taking care of it.");
 
     auto& lvl = check ("LEVEL");
     if (o.clips.load() > 0)
@@ -124,19 +171,8 @@ inline Reading readOracle (const OracleFeatures& o)
 // LEARN: Kraken settings from what the Oracle heard. Levels and switches are left alone.
 inline Params learnSettings (const OracleFeatures& o, Params p)
 {
-    const auto r = readOracle (o);
-    p.lowCut    = std::clamp (90.0f + (r.low + 8.0f) * 7.0f, 70.0f, 140.0f);
-    p.highCut   = std::clamp (13000.0f - (r.fizz + 20.0f) * 330.0f, 7500.0f, 16000.0f);
-    p.mud       = std::clamp ((r.mud + 5.5f) * 0.8f + 1.5f, 0.0f, 6.0f);
-    p.harshAmount = std::clamp (0.3f + (r.harsh - 3.0f) * 0.08f, 0.15f, 0.8f);
-    p.harshFreq = std::clamp (o.harshPeakHz.load(), 2000.0f, 6000.0f);
-    p.tameDepth = std::clamp (0.35f + r.sat * 0.03f, 0.35f, 0.7f);
-    p.body = r.low < -12.0f ? 1.5f : 0.0f;
-    p.bite = r.harsh < -6.0f ? 2.0f : (r.harsh > 6.0f ? -1.0f : 0.5f);
-    p.air  = r.fizz < -24.0f ? 1.5f : (r.fizz > -12.0f ? -1.0f : 0.0f);
-    p.glue = r.sat < 3.0f ? 0.4f : 0.3f;
-    p.lowCutOn = p.highCutOn = p.tameOn = p.harshOn = p.sculptOn = p.glueOn = true;
-    p.delta = false;
-    return p;
+    Reading r;
+    measureTone (o, r);
+    return learnFrom (r, o, p);
 }
 } // namespace kraken

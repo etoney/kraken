@@ -327,12 +327,14 @@ private:
         {
             const float amt = smoothed.harshAmount * fade[3];
             // spikes: the band jumps above its own recent level relative to the whole signal (pick attack,
-            // ice-pick notes). steady: the band sits hotter than the 1 kHz mids (an amp that's harsh all the time)
+            // ice-pick notes). steady: the band sits hotter than the 1 kHz mids allow for (an amp that's harsh all
+            // the time). A real cab + mic falls about 5 dB per octave above 1 kHz, so that is the yardstick.
             const float ratioDb = powToDb (harshEnv + 1e-12) - powToDb (fullEnv + 1e-12);
             const float vsMidsDb = powToDb (harshEnvSlow + 1e-12) - powToDb (midEnv + 1e-12);
             if (fullEnv > 1e-7f) harshLong += (ratioDb - harshLong) * (float) n / (float) (0.8 * sr);
             const float spike = std::max (0.0f, ratioDb - harshLong - 3.0f) * 0.8f;
-            const float steady = std::max (0.0f, vsMidsDb - (4.0f - 4.0f * amt)) * 0.9f;
+            const float tilt = -5.0f * std::log2 (std::max (1.0f, smoothed.harshFreq / 1000.0f));
+            const float steady = std::max (0.0f, vsMidsDb - tilt - (4.0f - 4.0f * amt)) * 0.9f;
             const float gr = std::min (14.0f * amt, (spike + steady) * amt * 1.4f);
             const bool loudEnough = fullEnv > 1e-7f;
             harshGr = loudEnough ? gr : 0.0f;
@@ -535,14 +537,23 @@ private:
             bandPow[(size_t) b] += (sum - bandPow[(size_t) b]) * k;
             oracle.bandDb[(size_t) b].store (powToDb (bandPow[(size_t) b] + 1e-20) - 10.0f * std::log10 ((float) N * (float) N), std::memory_order_relaxed);
         }
-        // spectral flatness 1-5 kHz (distortion fills the gaps between harmonics)
+        // spectral flatness 1-5 kHz (distortion fills the gaps between harmonics). Each bin is measured against
+        // the mean of its own 1/3 octave, so the cab's overall tilt (real cabs fall fast above 2 kHz) doesn't count.
         {
             const int a = (int) (1000.0 / sr * N), e = (int) (5000.0 / sr * N);
-            double lg = 0, ar = 0; int cnt = 0;
-            for (int j = a; j < e; ++j) { const double p = std::norm (s[j]) + 1e-20; lg += std::log (p); ar += p; ++cnt; }
-            if (cnt > 0 && ar > 1e-16)
+            const int lo = std::max (1, (int) (a / 1.13)), hi = std::min (nb - 1, (int) (e * 1.13) + 1);
+            flatCum.assign ((size_t) (hi - lo + 2), 0.0);
+            for (int j = lo; j <= hi; ++j) flatCum[(size_t) (j - lo + 1)] = flatCum[(size_t) (j - lo)] + std::norm (s[j]);
+            double lg = 0, tot = 0; int cnt = 0;
+            for (int j = a; j < e; ++j)
             {
-                const double fl = std::exp (lg / cnt) / (ar / cnt);
+                const int j0 = std::max (lo, (int) (j / 1.12)), j1 = std::min (hi, (int) (j * 1.12) + 1);
+                const double local = (flatCum[(size_t) (j1 - lo + 1)] - flatCum[(size_t) (j0 - lo)]) / (j1 - j0 + 1) + 1e-20;
+                lg += std::log ((std::norm (s[j]) + 1e-20) / local); tot += local; ++cnt;
+            }
+            if (cnt > 0 && tot > 1e-16)
+            {
+                const double fl = std::exp (lg / cnt);
                 flatAcc += (fl - flatAcc) * k;
                 oracle.flatness.store ((float) flatAcc, std::memory_order_relaxed);
             }
@@ -677,6 +688,7 @@ private:
     int fN = 0, frameLen = 480, clipRun = 0;
     bool oracleActive = false, stereoSeen = false;
     std::array<double, OracleFeatures::kBands> bandPow {};
+    std::vector<double> flatCum;
     std::array<double, 7> harshPow {};
     long activeFrames = 0, activeSpecFrames = 0;
     double crestAcc = 0, flatAcc = 0, midPowAcc = 0, sidePowAcc = 0, levelPowAcc = 0, resAcc = 0, gapPowAcc = 0;

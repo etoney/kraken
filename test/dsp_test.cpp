@@ -114,17 +114,18 @@ int main()
     }
 
     // 6) the Oracle on simulated amps
-    struct Case { const char* name; sim::Amp a; std::vector<const char*> warn; std::vector<const char*> calm; };
+    struct Case { const char* name; sim::Amp a; std::vector<const char*> warn; std::vector<const char*> calm; std::vector<const char*> flag; };
     std::vector<Case> cases;
-    auto add = [&] (const char* n, auto f, std::vector<const char*> w, std::vector<const char*> calm) { sim::Amp a; f (a); cases.push_back ({ n, a, w, calm }); };
+    auto add = [&] (const char* n, auto f, std::vector<const char*> w, std::vector<const char*> calm, std::vector<const char*> flag = {}) { sim::Amp a; f (a); cases.push_back ({ n, a, w, calm, flag }); };
     add ("a mix-ready high-gain amp", [] (auto&) {}, {}, { "GAIN", "SPACE", "LOWS", "MUD", "HARSH", "FIZZ", "LEVEL", "NOISE" });
     add ("a clean amp", [] (auto& a) { a.gain = 1; }, {}, { "GAIN", "SPACE", "LOWS", "MUD", "HARSH", "FIZZ", "LEVEL" });
     add ("too much gain", [] (auto& a) { a.gain = 300; }, { "GAIN" }, { "LOWS", "MUD", "FIZZ" });
     add ("reverb on the amp", [] (auto& a) { a.reverb = 0.2f; }, { "SPACE" }, { "LOWS", "MUD", "HARSH", "FIZZ" });
     add ("stereo reverb on the amp", [] (auto& a) { a.reverb = 0.2f; a.stereoFx = true; }, { "SPACE" }, { "LOWS", "MUD" });
     add ("delay on the amp", [] (auto& a) { a.echo = 0.3f; }, { "SPACE" }, { "LOWS", "MUD" });
-    add ("boomy amp", [] (auto& a) { a.bassDb = 12; }, { "LOWS" }, { "HARSH", "FIZZ", "SPACE" });
-    add ("muddy amp", [] (auto& a) { a.mudDb = 9; }, { "MUD" }, { "FIZZ", "SPACE" });
+    // low end and mud are what Kraken's EQ fixes best, so these get an amber lamp, not a red one
+    add ("boomy amp", [] (auto& a) { a.bassDb = 12; }, {}, { "HARSH", "FIZZ", "SPACE" }, { "LOWS" });
+    add ("muddy amp", [] (auto& a) { a.mudDb = 9; }, {}, { "FIZZ", "SPACE" }, { "MUD" });
     add ("harsh amp", [] (auto& a) { a.presenceDb = 10; }, { "HARSH" }, { "LOWS", "MUD", "SPACE" });
     add ("fizzy amp (no cab)", [] (auto& a) { a.cabCut = 14000; }, { "FIZZ" }, { "LOWS", "MUD", "SPACE" });
     add ("noisy amp", [] (auto& a) { a.noiseDb = -50; }, { "NOISE" }, { "SPACE", "LOWS" });
@@ -142,6 +143,7 @@ int main()
         bool ok = r.enough;
         for (auto* w : c.warn) ok = ok && lampOf (w) == kraken::Lamp::Warn;
         for (auto* q : c.calm) ok = ok && lampOf (q) != kraken::Lamp::Warn && lampOf (q) != kraken::Lamp::Caution;
+        for (auto* f : c.flag) ok = ok && (lampOf (f) == kraken::Lamp::Warn || lampOf (f) == kraken::Lamp::Caution);
         check (ok, std::string ("Oracle on ") + c.name + ":" + lamps);
     }
     // 7) LEARN moves the chain the right way
@@ -152,6 +154,18 @@ int main()
         check (bo.lowCut > b.lowCut + 20, "LEARN raises LOW CUT on a boomy amp");
         check (fz.highCut < b.highCut - 2000, "LEARN lowers HIGH CUT on a fizzy amp");
         check (md.mud > b.mud + 2, "LEARN cuts more MUD on a muddy amp");
+    }
+    // 8) once Kraken's chain is set for it (LEARN), the low-end lamp stops asking for amp changes
+    {
+        sim::Amp a; a.bassDb = 12;
+        std::vector<float> R; auto L = sim::render (a, sr, 10.0f, &R);
+        kraken::Engine e; e.prepare (sr, 512); e.setParams ({}); runEngine (e, L, R);
+        auto lampOf = [] (const kraken::Reading& r, const char* n) { for (auto& ck : r.checks) if (std::string (ck.name) == n) return ck.lamp; return kraken::Lamp::Unknown; };
+        const auto learned = kraken::learnSettings (e.oracle, {});
+        kraken::Params off = learned; off.lowCutOn = false;
+        const auto withChain = kraken::readOracle (e.oracle, &learned), without = kraken::readOracle (e.oracle, &off);
+        check (lampOf (withChain, "LOWS") == kraken::Lamp::Ok && lampOf (without, "LOWS") != kraken::Lamp::Ok,
+               "LOWS goes green once Kraken's LOW CUT is set for it, and not while LOW CUT is off");
     }
     std::printf ("%s (%d failure%s)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures, failures == 1 ? "" : "s");
     return failures == 0 ? 0 : 1;

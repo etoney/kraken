@@ -46,10 +46,13 @@ own controls) and lights a lamp for each check:
   SPACE   Reverb or delay tails after you stop playing, or wide stereo
           effects. Try: turn the amp sim's reverb / delay off and add space
           on a send instead. (Play a few stops so it can hear the tails.)
-  LOWS    Too much low end. Try: lower Bass / Resonance / Depth, or pull the
+  LOWS    More low end than a mix needs. Kraken's LOW CUT handles this
+          (LEARN sets it), and the lamp turns green once it does. For a
+          tighter sound at the source: lower Resonance / Depth, or pull the
           cab mic back.
-  MUD     Muddy low mids (250-500 Hz). Try: lower Bass or the low mids, or a
-          tighter cab.
+  MUD     Heavy low mids (200-500 Hz). Kraken's MUD knob handles some of
+          this (LEARN sets it). At the source: lower Mid or Bass, or try a
+          tighter cab or another mic.
   HARSH   Harsh upper mids (2-5 kHz). Try: lower Presence / Treble, or move
           the cab mic off-axis. Amber can also mean the opposite: too dull
           to cut through.
@@ -60,7 +63,10 @@ own controls) and lights a lamp for each check:
   NOISE   Hiss or hum between notes. Try: a noise gate before the amp's gain.
 
 The Oracle only hears the sound, so it can't know which knob caused it: each
-finding says what it heard and the usual fix. Its memory is about the last
+finding says what it heard and the usual fix. When one of Kraken's own
+stages is already set to take care of a finding (after LEARN, say), that lamp
+drops a level and says which control is doing it: there is nothing more you
+need to change in the amp sim for it. Its memory is about the last
 few seconds of playing, so it follows your changes; press LISTEN AGAIN to
 start fresh after a big change.
 
