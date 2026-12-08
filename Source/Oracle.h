@@ -48,7 +48,8 @@ inline void measureTone (const OracleFeatures& o, Reading& r)
     r.fizz  = sum ({ 7, 8 }) - avg ({ 5, 6 });      // 8-16 kHz vs 2-4 kHz
     // saturation: distortion fills the gaps between harmonics (flatness, tilt-free) and squashes the peaks (crest)
     const float crest = o.crestDb.load(), flat = o.flatness.load();
-    r.sat = std::clamp ((flat - 0.05f) * 22.0f + (8.0f - crest), 0.0f, 10.0f);
+    // Scale from real renders (Dec 2026): a cleanish crunch reads about 1.5, a normal high-gain rhythm tone about 7.5.
+    r.sat = std::clamp ((flat - 0.05f) * 16.0f + (8.0f - crest) * 0.8f, 0.0f, 10.0f);
     r.seconds = o.activeSeconds.load();
     r.enough = r.seconds >= 3.0f;
 }
@@ -98,7 +99,7 @@ inline Reading readOracle (const OracleFeatures& o, const Params* chain = nullpt
                                                  : std::to_string ((int) std::lround (f)) + " Hz"; };
 
     auto& gain = check ("GAIN");
-    grade (gain, r.sat, 9.2f, 9.45f, "Heavy saturation: it can turn to mush in a dense mix.",
+    grade (gain, r.sat, 8.6f, 9.3f, "Heavy saturation: it can turn to mush in a dense mix.",
            "Back the amp's Gain off a notch or two. A double-tracked part sounds heavier with less gain than you think.");
 
     auto& space = check ("SPACE");
@@ -106,12 +107,18 @@ inline Reading readOracle (const OracleFeatures& o, const Params* chain = nullpt
         const int stops = o.stops.load(), wet = o.wetStops.load();
         const bool wide = o.stereo.load() && r.enough && o.sideDb.load() > -20.0f;
         const bool tails = stops >= 2 && wet * 2 >= stops;
-        if (wide || tails)
+        if (tails)
         {
             space.lamp = Lamp::Warn;
-            space.heard = tails ? "Reverb or delay tails after you stop playing." : "Wide stereo effects (stereo reverb, delay, chorus or doubler).";
-            space.fix = tails ? "Turn the amp sim's reverb and delay off and add space on a send instead, so the guitar stays tight and up front."
-                              : "Print the guitar dry and centred, and double-track it for width.";
+            space.heard = "Reverb or delay tails after you stop playing.";
+            space.fix = "Turn the amp sim's reverb and delay off and add space on a send instead, so the guitar stays tight and up front.";
+        }
+        else if (wide)
+        {
+            // could be a stereo effect, or a double-tracked pair on a bus (which is fine), so only amber
+            space.lamp = Lamp::Caution;
+            space.heard = "Wide stereo: a doubler or stereo effect, or a double-tracked pair.";
+            space.fix = "Fine for a double-tracked pair. For one take, turn stereo doublers / chorus / reverb off and double-track it for width instead.";
         }
         else if (stops >= 2 || (r.enough && o.stereo.load())) space.lamp = Lamp::Ok;
         else if (r.enough && stops < 2) { space.heard = "Play a few stops (mute the strings) so the Oracle can hear the tails."; }

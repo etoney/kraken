@@ -643,7 +643,7 @@ void OraclePanel::paint (juce::Graphics& g)
         g.drawText ("SATURATION", lbl, juce::Justification::centredLeft);
         auto bar = gr.reduced (0, 6);
         g.setColour (juce::Colour (0xff0c0a08)); g.fillRect (bar);
-        const float okW = bar.getWidth() * 0.92f, cauW = bar.getWidth() * 0.025f;   // the GAIN lamp thresholds (Oracle.h)
+        const float okW = bar.getWidth() * 0.86f, cauW = bar.getWidth() * 0.07f;   // the GAIN lamp thresholds (Oracle.h)
         g.setColour (juce::Colour (0xff8fa06a).withAlpha (0.18f)); g.fillRect (bar.withWidth (okW));
         g.setColour (pal::hazard.withAlpha (0.25f)); g.fillRect (bar.withX (bar.getX() + okW).withWidth (cauW));
         g.setColour (pal::signal.withAlpha (0.3f)); g.fillRect (bar.withTrimmedLeft (okW + cauW));

@@ -119,7 +119,7 @@ int main()
     auto add = [&] (const char* n, auto f, std::vector<const char*> w, std::vector<const char*> calm, std::vector<const char*> flag = {}) { sim::Amp a; f (a); cases.push_back ({ n, a, w, calm, flag }); };
     add ("a mix-ready high-gain amp", [] (auto&) {}, {}, { "GAIN", "SPACE", "LOWS", "MUD", "HARSH", "FIZZ", "LEVEL", "NOISE" });
     add ("a clean amp", [] (auto& a) { a.gain = 1; }, {}, { "GAIN", "SPACE", "LOWS", "MUD", "HARSH", "FIZZ", "LEVEL" });
-    add ("too much gain", [] (auto& a) { a.gain = 300; }, { "GAIN" }, { "LOWS", "MUD", "FIZZ" });
+    add ("a lot of gain", [] (auto& a) { a.gain = 300; }, {}, { "LOWS", "MUD", "FIZZ" });
     add ("reverb on the amp", [] (auto& a) { a.reverb = 0.2f; }, { "SPACE" }, { "LOWS", "MUD", "HARSH", "FIZZ" });
     add ("stereo reverb on the amp", [] (auto& a) { a.reverb = 0.2f; a.stereoFx = true; }, { "SPACE" }, { "LOWS", "MUD" });
     add ("delay on the amp", [] (auto& a) { a.echo = 0.3f; }, { "SPACE" }, { "LOWS", "MUD" });
@@ -145,6 +145,23 @@ int main()
         for (auto* q : c.calm) ok = ok && lampOf (q) != kraken::Lamp::Warn && lampOf (q) != kraken::Lamp::Caution;
         for (auto* f : c.flag) ok = ok && (lampOf (f) == kraken::Lamp::Warn || lampOf (f) == kraken::Lamp::Caution);
         check (ok, std::string ("Oracle on ") + c.name + ":" + lamps);
+    }
+    // 6b) the SATURATION gauge rises with gain, and the GAIN lamp goes red past a real high-gain tone
+    //     (the simulated clipper can't get as saturated as a real high-gain amp, so the red case is set directly)
+    {
+        auto satFor = [&] (float g) { sim::Amp a; a.gain = g; std::vector<float> R; auto L = sim::render (a, sr, 8.0f, &R); kraken::Engine e; e.prepare (sr, 512); e.setParams ({}); runEngine (e, L, R); return kraken::readOracle (e.oracle).sat; };
+        const float s1 = satFor (1), s8 = satFor (8), s300 = satFor (300);
+        std::printf ("   saturation: clean %.1f, crunch %.1f, a lot of gain %.1f\n", s1, s8, s300);
+        check (s8 > s1 + 0.5f && s300 > s8 + 0.5f, "SATURATION rises with the amp's gain");
+        auto lampAt = [] (float flat, float crest)
+        {
+            kraken::OracleFeatures o; o.activeSeconds = 6.0f; o.flatness = flat; o.crestDb = crest; o.levelDb = -20.0f;
+            for (int b = 0; b < kraken::OracleFeatures::kBands; ++b) o.bandDb[(size_t) b] = -30.0f;
+            for (auto& ck : kraken::readOracle (o).checks) if (std::string (ck.name) == "GAIN") return ck.lamp;
+            return kraken::Lamp::Unknown;
+        };
+        check (lampAt (0.52f, 8.0f) == kraken::Lamp::Ok && lampAt (0.70f, 6.0f) == kraken::Lamp::Warn,
+               "GAIN: a real high-gain rhythm tone is fine, a squashed wall of fuzz is red");
     }
     // 7) LEARN moves the chain the right way
     {

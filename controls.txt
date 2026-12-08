@@ -43,9 +43,11 @@ own controls) and lights a lamp for each check:
   GAIN    Heavy saturation turns to mush in a dense mix. The SATURATION
           gauge shows where the amp sits, from CLEAN to TOO MUCH.
           Try: back the Gain off a notch or two.
-  SPACE   Reverb or delay tails after you stop playing, or wide stereo
-          effects. Try: turn the amp sim's reverb / delay off and add space
-          on a send instead. (Play a few stops so it can hear the tails.)
+  SPACE   Red: reverb or delay tails after you stop playing. Try: turn the
+          amp sim's reverb / delay off and add space on a send instead.
+          (Play a few stops so it can hear the tails.) Amber: wide stereo,
+          which is fine for a double-tracked pair; for a single take, turn
+          stereo doublers / chorus off and double-track it instead.
   LOWS    More low end than a mix needs. Kraken's LOW CUT handles this
           (LEARN sets it), and the lamp turns green once it does. For a
           tighter sound at the source: lower Resonance / Depth, or pull the
