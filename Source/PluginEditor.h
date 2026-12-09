@@ -64,7 +64,8 @@ public:
 private:
     KrakenProcessor& proc;
     kraken::Reading reading;
-    juce::TextButton listenButton { "LISTEN AGAIN" }, learnButton { "LEARN" };
+    juce::TextButton listenButton { "START OVER" }, learnButton { "AUTO-SET" };
+    juce::uint32 autoSetDoneUntil = 0;   // the button reads AUTO-SET DONE until then
     juce::Rectangle<int> lampArea, gainArea, textArea, statusArea;
     juce::String lastKey;
     bool justLearned = false;

@@ -552,10 +552,10 @@ void DepthsView::paint (juce::Graphics& g)
 // THE ORACLE
 OraclePanel::OraclePanel (KrakenProcessor& p) : proc (p)
 {
-    listenButton.setTooltip ("Forget what the Oracle heard and start listening again (after you change the amp sim)");
+    listenButton.setTooltip ("The Oracle forgets what it heard and starts listening fresh. Use it after you change the amp sim");
     listenButton.onClick = [this] { proc.cancelLearn(); proc.resetOracle(); justLearned = false; refresh(); };
-    learnButton.setTooltip ("Play the part for a few seconds: Kraken listens, then sets LOW CUT, HIGH CUT, RESONANCE, HARSHNESS and SCULPT to suit it. "
-                            "Click again to cancel");
+    learnButton.setTooltip ("Click, then play the part for about 6 seconds: Kraken sets LOW CUT, HIGH CUT, RESONANCE, HARSHNESS and SCULPT for your tone. "
+                            "Levels are left alone. Click again to cancel");
     learnButton.onClick = [this]
     {
         if (proc.isLearning()) proc.cancelLearn(); else { proc.startLearn(); justLearned = false; }
@@ -587,9 +587,10 @@ void OraclePanel::resized()
 void OraclePanel::refresh()
 {
     { const auto chain = proc.readParams(); reading = kraken::readOracle (proc.engine.oracle, &chain); }
-    if (proc.pollLearn()) { justLearned = true; learnFlash = 1.0f; }
+    if (proc.pollLearn()) { justLearned = true; learnFlash = 1.0f; autoSetDoneUntil = juce::Time::getMillisecondCounter() + 4000; }
     learnFlash *= 0.9f;
-    learnButton.setButtonText (proc.isLearning() ? "LISTENING " + juce::String (juce::roundToInt (proc.learnProgress() * 100)) + "%" : "LEARN");
+    learnButton.setButtonText (proc.isLearning() ? "PLAYING... " + juce::String (juce::roundToInt (proc.learnProgress() * 100)) + "%"
+                             : juce::Time::getMillisecondCounter() < autoSetDoneUntil ? "AUTO-SET DONE" : "AUTO-SET");
     repaint();
 }
 
@@ -604,9 +605,9 @@ void OraclePanel::paint (juce::Graphics& g)
 
     // status line
     juce::String status;
-    if (proc.isLearning()) status = "LEARN: play the part... " + juce::String (reading.seconds, 1) + " / " + juce::String ((int) KrakenProcessor::kLearnSeconds) + " s heard";
+    if (proc.isLearning()) status = "AUTO-SET: keep playing... " + juce::String (reading.seconds, 1) + " / " + juce::String ((int) KrakenProcessor::kLearnSeconds) + " s heard";
     else if (! reading.enough) status = reading.seconds < 0.05f ? "Listening. Play the part (a few seconds, with some stops)." : "Listening... " + juce::String (reading.seconds, 1) + " s of playing heard";
-    else status = "Heard " + juce::String (juce::roundToInt (reading.seconds)) + " s of playing" + (justLearned ? "  //  LEARNED: the chain is set" : "");
+    else status = "Heard " + juce::String (juce::roundToInt (reading.seconds)) + " s of playing" + (justLearned ? "  //  AUTO-SET DONE: the chain is set for your tone" : "");
     g.setColour (justLearned ? pal::hazard : pal::paint.withAlpha (0.85f)); g.setFont (tex::plainBold (11.0f));
     g.drawText (status, statusArea.toFloat(), juce::Justification::centredLeft);
 
@@ -721,7 +722,7 @@ KrakenEditor::KrakenEditor (KrakenProcessor& p)
            { makeSwitch ("sculptOn", "ON", "Sculpt EQ on / off") });
     plate ("GLUE", { makeKnob ("glue", "Glue") }, { makeSwitch ("glueOn", "ON", "Glue compressor on / off") }, &proc.engine.grGlue);
     plate ("IN / OUT", { makeKnob ("inputDb", "Input"), makeKnob ("mix", "Mix"), makeKnob ("outputDb", "Output") }, {});
-    deltaButton = makeSwitch ("delta", "DELTA", "Hear only what RESONANCE and HARSHNESS take out (to check they only remove the nasty bits)");
+    deltaButton = makeSwitch ("delta", "HEAR REMOVED", "Hear only what RESONANCE and HARSHNESS take out (to check they only remove the nasty bits)");
 
     presetBox.onPick = [this] (int id)
     {
@@ -765,7 +766,7 @@ juce::String KrakenEditor::tipFor (const juce::String& id)
         { "tameSharp", "Low: catches broad, honky bumps. High: surgical, only narrow whistling peaks" },
         { "tameSpeed", "How fast the cuts let go. Slow is smoother, fast keeps more of the pick attack" },
         { "harshAmount", "Clamps pick spikes and ice-pick frequencies in the 2-6 kHz band, only while they jump out" },
-        { "harshFreq", "Centre of the harshness band. LEARN sets it to where your amp is harshest" },
+        { "harshFreq", "Centre of the harshness band. AUTO-SET puts it where your amp is harshest" },
         { "body", "Weight and thump around 180 Hz" },
         { "mud", "Cuts the boxy, muddy area around 400 Hz. Turn up to clean it" },
         { "bite", "Pick attack and cut-through around 2.2 kHz" },
@@ -828,7 +829,7 @@ void KrakenEditor::layoutPlate (Plate& pl, juce::Rectangle<int> area)
     if (pl.title == "IN / OUT")
     {
         meterArea = inner.removeFromRight (52); inner.removeFromRight (6);
-        deltaButton->setBounds (area.getRight() - 88, area.getY() + 7, 78, 22);
+        deltaButton->setBounds (area.getRight() - 170, area.getY() + 7, 160, 22);
     }
     if (perKnob) inner = area.reduced (10, 6).withTrimmedTop (30);
     const int w = inner.getWidth() / (int) pl.knobs.size();
@@ -1188,7 +1189,7 @@ void KrakenEditor::paintOverChildren (juce::Graphics& g)
     if (deltaButton != nullptr && deltaButton->getToggleState())
     {
         g.setColour (pal::hazard); g.setFont (tex::stencil (13.0f).withExtraKerningFactor (0.1f));
-        g.drawText ("DELTA: YOU HEAR ONLY WHAT KRAKEN REMOVES", depthsArea.reduced (16, 14).removeFromTop (16), juce::Justification::centredRight);
+        g.drawText ("HEAR REMOVED: YOU HEAR ONLY WHAT KRAKEN TAKES OUT", depthsArea.reduced (16, 14).removeFromTop (16), juce::Justification::centredRight);
     }
     if (meterArea.isEmpty()) return;
     auto m = meterArea.toFloat().reduced (2.0f, 4.0f);
