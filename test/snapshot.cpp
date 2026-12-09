@@ -79,15 +79,15 @@ int main (int argc, char** argv)
             proc.apvts.getParameter ("glue")->setValueNotifyingHost (0.9f);
             check (proc.saveUserPreset (name), "save user preset");
             check (KrakenProcessor::fileForPresetName (name).existsAsFile(), "preset file exists");
-            proc.setCurrentProgram (0);
+            proc.loadProgram (0);
             check (proc.apvts.getRawParameterValue ("glue")->load() < 0.5f, "factory preset resets glue");
             check (proc.loadUserPreset (KrakenProcessor::fileForPresetName (name)), "load user preset");
             check (proc.apvts.getRawParameterValue ("glue")->load() > 0.85f, "user preset restored glue");
             KrakenProcessor::fileForPresetName (name).deleteFile();
         }
         // 4) every factory preset loads; state round trip
-        for (int i = 0; i < proc.getNumPrograms(); ++i) proc.setCurrentProgram (i);
-        proc.setCurrentProgram (1);
+        for (int i = 0; i < proc.getNumPrograms(); ++i) proc.loadProgram (i);
+        proc.loadProgram (1);
         juce::MemoryBlock mb; proc.getStateInformation (mb);
         KrakenProcessor other; other.setStateInformation (mb.getData(), (int) mb.getSize());
         check (other.apvts.getRawParameterValue ("lowCut")->load() == proc.apvts.getRawParameterValue ("lowCut")->load()
