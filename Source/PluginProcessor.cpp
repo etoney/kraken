@@ -129,7 +129,7 @@ bool KrakenProcessor::pollLearn()
     setParam ("glue", k.glue);
     for (auto id : { "lowCutOn", "highCutOn", "tameOn", "harshOn", "sculptOn", "glueOn" }) setParam (id, 1.0f);
     setParam ("delta", 0.0f);
-    currentPresetName = "Learned";
+    currentPresetName = "Auto-set";
     ++presetVersion;
     return true;
 }

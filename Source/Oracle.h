@@ -127,12 +127,12 @@ inline Reading readOracle (const OracleFeatures& o, const Params* chain = nullpt
     // Low end and mud are what Kraken's EQ fixes best, so these only go red when it's a lot.
     auto& lows = check ("LOWS");
     grade (lows, r.low, -1.0f, 4.0f, "More low end than a mix needs: it will fight the bass and kick.",
-           "Kraken's LOW CUT takes care of this (LEARN sets it). For a tighter sound at the source, lower the amp's Resonance / Depth or pull the cab mic back.");
+           "Kraken's LOW CUT takes care of this (AUTO-SET sets it). For a tighter sound at the source, lower the amp's Resonance / Depth or pull the cab mic back.");
     lows.atAmp = "lower the amp's Resonance / Depth or pull the cab mic back.";
     if (chain) handle (lows, chain->lowCutOn && chain->lowCut >= want.lowCut - 10.0f, "Kraken's LOW CUT at " + hz (chain->lowCut) + " is taking care of it.");
     auto& mud = check ("MUD");
     grade (mud, r.mud, 9.0f, 15.0f, "Heavy low mids around 200-500 Hz: it can sound boxy and cloud the mix.",
-           "Kraken's MUD knob takes care of some of this (LEARN sets it). At the source: lower the amp's Mid or Bass, or try a tighter cab / speaker or another mic.");
+           "Kraken's MUD knob takes care of some of this (AUTO-SET sets it). At the source: lower the amp's Mid or Bass, or try a tighter cab / speaker or another mic.");
     mud.atAmp = "lower the amp's Mid or Bass, or try a tighter cab / speaker or another mic.";
     if (chain) handle (mud, chain->sculptOn && chain->mud >= want.mud - 1.0f, "Kraken's MUD is cutting it.");
     auto& harsh = check ("HARSH");

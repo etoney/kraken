@@ -61,10 +61,15 @@ int main (int argc, char** argv)
             sim::Amp b; b.bassDb = 12; b.cabCut = 12000;
             feed (b, 0.1f);                       // the reset happens on the audio thread
             check (proc.isLearning(), "LEARN is listening");
-            feed (b, 7.5f);
-            check (proc.pollLearn(), "LEARN finishes after a few seconds of playing");
+            feed (b, 3.0f);
+            ke->refreshForSnapshot();
+            check (proc.isLearning(), "AUTO-SET is still counting halfway");
+            check (writePng (ed->createComponentSnapshot (ed->getLocalBounds(), true, 2.0f), dir.getChildFile ("gui_autoset_playing.png")), "auto-set playing snapshot");
+            feed (b, 4.5f);
+            ke->refreshForSnapshot();   // the editor's timer applies the settings
+            check (! proc.isLearning(), "AUTO-SET finishes after a few seconds of playing");
             check (proc.apvts.getRawParameterValue ("lowCut")->load() > lc0 + 20, "LEARN raised LOW CUT on a boomy amp");
-            check (proc.getCurrentPresetName() == "Learned", "preset name shows Learned");
+            check (proc.getCurrentPresetName() == "Auto-set", "preset name shows Auto-set");
             ke->refreshForSnapshot();
             check (writePng (ed->createComponentSnapshot (ed->getLocalBounds(), true, 2.0f), dir.getChildFile ("gui_learned.png")), "learned snapshot");
         }

@@ -12,7 +12,7 @@ A Castle Danger Music Company insert effect (VST3 / AU, built with JUCE). Put it
 | **Harshness** | Dynamic bell at 2-6 kHz (**Freq**): cuts pick spikes above the band's own recent level, plus a steady cut when the band sits hotter than the 1 kHz mids. **Amount** sets how much |
 | **Sculpt** | Body (180 Hz bell), Mud (400 Hz cut), Bite (2.2 kHz bell), Air (7.5 kHz shelf) |
 | **Glue** | Program-relative compressor (threshold rides ~6 dB over the 1.5 s average, ratio up to 4:1, soft knee) with light make-up |
-| **In / Out** | Input, Mix, Output, meters, and **Delta** (hear only what Resonance + Harshness remove) |
+| **In / Out** | Input, Mix, Output, meters, and **Hear Removed** (hear only what Resonance + Harshness remove) |
 
 Latency: 2048 samples at 44.1/48 kHz, 4096 at 88.2/96 kHz, 8192 above (reported to the host). With every stage off Kraken is a clean delay (nulls at -130 dB).
 
@@ -30,7 +30,7 @@ It measures the raw input (the amp sim's output) and lights eight lamps, each wi
 | **Level** | Clipping (3+ samples at full scale) and very low level |
 | **Noise** | The steady floor left at the end of a stop |
 
-**Learn** listens for 6 s of playing, then sets Low Cut, High Cut, Resonance depth, Harshness amount and frequency (the loudest 1/6-octave band at 2-6 kHz), and Sculpt from the same measurements.
+**Auto-Set** listens for 6 s of playing, then sets Low Cut, High Cut, Resonance depth, Harshness amount and frequency (the loudest 1/6-octave band at 2-6 kHz), and Sculpt from the same measurements.
 
 The thresholds were set on simulated amps (`test/guitar_sim.h`: Karplus-Strong riffs through a clipper and cab filter, with switchable reverb, delay, bass, mud, presence, fizz, noise and clipping) and should be checked on real amp-sim renders.
 
